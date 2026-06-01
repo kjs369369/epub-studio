@@ -39,3 +39,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# 개발 산출물
+scripts/sample.docx
+scripts/sample.epub
+*.epub
+.playwright-mcp/

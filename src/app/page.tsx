@@ -2,15 +2,19 @@
 
 import { useCallback, useRef, useState } from "react";
 import { convertFile } from "@/core/convert";
-import type { Block, BookModel } from "@/core/model/types";
+import { downloadEpub } from "@/core/epub/build";
+import type { BookModel } from "@/core/model/types";
+import ThemeToggle from "@/components/ThemeToggle";
+import Editor from "@/components/Editor";
 
-type Stage = "upload" | "converting" | "preview" | "error";
+type Stage = "upload" | "converting" | "edit" | "error";
 
 export default function Home() {
   const [stage, setStage] = useState<Stage>("upload");
   const [book, setBook] = useState<BookModel | null>(null);
   const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = useCallback(async (file: File) => {
@@ -19,7 +23,7 @@ export default function Home() {
     try {
       const result = await convertFile(file);
       setBook(result);
-      setStage("preview");
+      setStage("edit");
     } catch (e) {
       setError(e instanceof Error ? e.message : "변환 중 오류가 발생했습니다.");
       setStage("error");
@@ -42,17 +46,52 @@ export default function Home() {
     setStage("upload");
   };
 
+  const onExport = async () => {
+    if (!book) return;
+    setExporting(true);
+    try {
+      await downloadEpub(book);
+    } catch {
+      setError("EPUB을 만드는 중 오류가 발생했습니다.");
+      setStage("error");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <main className="flex-1">
       {/* 상단 바 */}
       <header className="sticky top-0 z-10 border-b border-border bg-card/80 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-5xl items-center px-6">
-          <span className="text-[17px] font-semibold tracking-tight">EPUB Studio</span>
-          <span className="ml-3 text-[13px] text-muted">PDF·워드 → EPUB</span>
+          <button onClick={reset} className="text-[17px] font-semibold tracking-tight">
+            EPUB Studio
+          </button>
+          <span className="ml-3 hidden text-[13px] text-muted sm:inline">PDF·워드 → EPUB</span>
+          <div className="ml-auto">
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
-      <div className="mx-auto max-w-5xl px-6 py-16">
+      {/* 상단 간단 설명: 3단계 */}
+      <div className="border-b border-border bg-background">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-6 gap-y-2 px-6 py-3 text-[13px] text-muted">
+          <span>
+            <strong className="text-foreground">① 올리기</strong> PDF·워드 파일 선택
+          </span>
+          <span className="hidden sm:inline">→</span>
+          <span>
+            <strong className="text-foreground">② 편집</strong> 챕터·본문 다듬기
+          </span>
+          <span className="hidden sm:inline">→</span>
+          <span>
+            <strong className="text-foreground">③ 내보내기</strong> EPUB 파일 다운로드
+          </span>
+        </div>
+      </div>
+
+      <div className="mx-auto max-w-5xl px-6 py-12">
         {stage === "upload" && (
           <section className="text-center">
             <h1 className="mx-auto max-w-2xl text-[44px] font-semibold leading-[1.08] tracking-tight">
@@ -61,8 +100,8 @@ export default function Home() {
               브라우저에서 바로.
             </h1>
             <p className="mx-auto mt-5 max-w-xl text-[19px] text-muted">
-              PDF나 워드 파일을 올리면 자동으로 변환합니다. 파일은 서버로 전송되지 않고
-              브라우저 안에서만 처리됩니다.
+              PDF나 워드 파일을 올리면 자동으로 변환합니다. 파일은 서버로 전송되지 않고 브라우저
+              안에서만 처리됩니다.
             </p>
 
             <div
@@ -74,9 +113,7 @@ export default function Home() {
               onDrop={onDrop}
               onClick={() => inputRef.current?.click()}
               className={`mx-auto mt-12 flex max-w-xl cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed px-8 py-16 transition-colors ${
-                dragOver
-                  ? "border-accent bg-accent/5"
-                  : "border-border bg-card hover:border-accent/50"
+                dragOver ? "border-accent bg-accent/5" : "border-border bg-card hover:border-accent/50"
               }`}
             >
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 text-accent">
@@ -129,94 +166,16 @@ export default function Home() {
           </section>
         )}
 
-        {stage === "preview" && book && <PreviewView book={book} onReset={reset} />}
+        {stage === "edit" && book && (
+          <Editor
+            book={book}
+            onChange={setBook}
+            onBack={reset}
+            onExport={onExport}
+            exporting={exporting}
+          />
+        )}
       </div>
     </main>
-  );
-}
-
-function PreviewView({ book, onReset }: { book: BookModel; onReset: () => void }) {
-  const totalBlocks = book.chapters.reduce((n, c) => n + c.blocks.length, 0);
-  return (
-    <section>
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-[13px] text-muted">변환 완료</p>
-          <h2 className="mt-1 text-[28px] font-semibold tracking-tight">
-            {book.metadata.title || "제목 없음"}
-          </h2>
-          <p className="mt-1 text-[15px] text-muted">
-            챕터 {book.chapters.length}개 · 블록 {totalBlocks}개
-          </p>
-        </div>
-        <button
-          onClick={onReset}
-          className="rounded-full border border-border bg-card px-5 py-2 text-[14px] font-medium transition-colors hover:bg-background"
-        >
-          다른 파일
-        </button>
-      </div>
-
-      <div className="mt-8 space-y-4">
-        {book.chapters.map((ch, i) => (
-          <article key={ch.id} className="rounded-2xl border border-border bg-card p-6">
-            <div className="flex items-baseline justify-between">
-              <h3 className="text-[18px] font-semibold">
-                <span className="mr-2 text-muted">{i + 1}.</span>
-                {ch.title}
-              </h3>
-              <span className="text-[13px] text-muted">{ch.blocks.length}블록</span>
-            </div>
-            <div className="mt-4 space-y-2">
-              {ch.blocks.slice(0, 6).map((b, j) => (
-                <BlockLine key={j} block={b} />
-              ))}
-              {ch.blocks.length > 6 && (
-                <p className="text-[13px] text-muted">… 외 {ch.blocks.length - 6}개</p>
-              )}
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function BlockLine({ block }: { block: Block }) {
-  if (block.type === "heading")
-    return (
-      <p className="text-[15px] font-semibold">
-        <Tag>H{block.level}</Tag>
-        {block.text}
-      </p>
-    );
-  if (block.type === "image")
-    return (
-      <p className="text-[14px] text-muted">
-        <Tag>이미지</Tag>
-        {block.alt || "(설명 없음)"}
-      </p>
-    );
-  if (block.type === "list")
-    return (
-      <p className="text-[14px] text-muted">
-        <Tag>목록</Tag>
-        {block.items.length}개 항목
-      </p>
-    );
-  const text = "html" in block ? block.html.replace(/<[^>]+>/g, "") : "";
-  return (
-    <p className="line-clamp-2 text-[14px] text-foreground/80">
-      <Tag>본문</Tag>
-      {text}
-    </p>
-  );
-}
-
-function Tag({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="mr-2 inline-block rounded-md bg-background px-1.5 py-0.5 align-middle text-[11px] font-medium text-muted">
-      {children}
-    </span>
   );
 }

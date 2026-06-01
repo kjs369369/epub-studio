@@ -26,10 +26,11 @@ export async function convertPdf(buffer: ArrayBuffer, fileName: string): Promise
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i)
     const content = await page.getTextContent()
-    const items: TextItem[] = content.items
-      .filter((it: unknown): it is { str: string; transform: number[]; height: number } => 'str' in (it as object))
+    const raw = content.items as Array<{ str?: string; transform: number[]; height?: number }>
+    const items: TextItem[] = raw
+      .filter((it) => typeof it.str === 'string')
       .map((it) => ({
-        str: it.str,
+        str: it.str as string,
         x: it.transform[4],
         y: it.transform[5],
         fontSize: Math.abs(it.transform[0]) || it.height || 11,
