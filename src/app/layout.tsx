@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import Footer from "@/components/Footer";
 
-const SITE_URL = "https://epub-studio.vercel.app";
+const SITE_URL = "https://epub-studio-ten.vercel.app";
 const TITLE = "EPUB Studio — PDF·워드를 EPUB으로";
 const DESC =
   "PDF나 워드 전자책을 브라우저에서 EPUB으로 변환하고 편집하세요. 파일은 서버로 전송되지 않습니다.";

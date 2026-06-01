@@ -45,3 +45,5 @@ scripts/sample.docx
 scripts/sample.epub
 *.epub
 .playwright-mcp/
+
+.vercel
