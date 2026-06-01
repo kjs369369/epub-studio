@@ -1,13 +1,23 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { convertFile } from "@/core/convert";
 import { downloadEpub } from "@/core/epub/build";
+import { genId } from "@/core/model/factory";
+import {
+  saveProject,
+  getMostRecent,
+  purgeExpired,
+  deleteProject,
+  type StoredProject,
+} from "@/core/storage/db";
 import type { BookModel } from "@/core/model/types";
 import ThemeToggle from "@/components/ThemeToggle";
 import Editor from "@/components/Editor";
 
 type Stage = "upload" | "converting" | "edit" | "error";
+
+const MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000; // 임시 저장 보관 3일
 
 export default function Home() {
   const [stage, setStage] = useState<Stage>("upload");
@@ -15,20 +25,68 @@ export default function Home() {
   const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [projectId, setProjectId] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [resume, setResume] = useState<StoredProject | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // 시작 시: 오래된 임시 저장 정리 + 가장 최근 작업 복구 후보 찾기
+  useEffect(() => {
+    (async () => {
+      try {
+        await purgeExpired(MAX_AGE_MS, Date.now());
+        const recent = await getMostRecent();
+        if (recent) setResume(recent);
+      } catch {}
+    })();
+  }, []);
+
+  // 자동 저장: 편집 중 book이 바뀌면 디바운스 저장
+  useEffect(() => {
+    if (stage !== "edit" || !book || !projectId) return;
+    const t = setTimeout(async () => {
+      try {
+        await saveProject({ id: projectId, book, fileName, updatedAt: Date.now() });
+        setSavedAt(Date.now());
+      } catch {}
+    }, 800);
+    return () => clearTimeout(t);
+  }, [book, stage, projectId, fileName]);
 
   const handleFile = useCallback(async (file: File) => {
     setStage("converting");
     setError("");
     try {
       const result = await convertFile(file);
+      const id = genId("proj");
+      setProjectId(id);
+      setFileName(file.name);
       setBook(result);
+      setResume(null);
       setStage("edit");
+      try {
+        await saveProject({ id, book: result, fileName: file.name, updatedAt: Date.now() });
+        setSavedAt(Date.now());
+      } catch {}
     } catch (e) {
       setError(e instanceof Error ? e.message : "변환 중 오류가 발생했습니다.");
       setStage("error");
     }
   }, []);
+
+  const restoreProject = (p: StoredProject) => {
+    setProjectId(p.id);
+    setFileName(p.fileName);
+    setBook(p.book);
+    setResume(null);
+    setStage("edit");
+  };
+
+  const discardResume = async () => {
+    if (resume) await deleteProject(resume.id);
+    setResume(null);
+  };
 
   const onDrop = useCallback(
     (e: React.DragEvent) => {
@@ -43,7 +101,13 @@ export default function Home() {
   const reset = () => {
     setBook(null);
     setError("");
+    setProjectId("");
+    setSavedAt(null);
     setStage("upload");
+    // 방금까지 작업하던 것을 복구 후보로 다시 노출
+    getMostRecent()
+      .then((r) => setResume(r ?? null))
+      .catch(() => {});
   };
 
   const onExport = async () => {
@@ -103,6 +167,34 @@ export default function Home() {
               PDF나 워드 파일을 올리면 자동으로 변환합니다. 파일은 서버로 전송되지 않고 브라우저
               안에서만 처리됩니다.
             </p>
+
+            {resume && (
+              <div className="mx-auto mt-10 flex max-w-xl items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5 text-left">
+                <div className="min-w-0">
+                  <p className="text-[13px] text-muted">이어서 작업하기</p>
+                  <p className="mt-0.5 truncate text-[15px] font-semibold">
+                    {resume.book.metadata.title || resume.fileName}
+                  </p>
+                  <p className="mt-0.5 text-[12px] text-muted">
+                    챕터 {resume.book.chapters.length}개 · 자동 저장됨
+                  </p>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    onClick={discardResume}
+                    className="rounded-full border border-border px-4 py-2 text-[13px] font-medium text-muted transition-colors hover:text-foreground"
+                  >
+                    삭제
+                  </button>
+                  <button
+                    onClick={() => restoreProject(resume)}
+                    className="rounded-full bg-accent px-4 py-2 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
+                  >
+                    이어서 편집
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div
               onDragOver={(e) => {
@@ -173,6 +265,7 @@ export default function Home() {
             onBack={reset}
             onExport={onExport}
             exporting={exporting}
+            savedAt={savedAt}
           />
         )}
       </div>

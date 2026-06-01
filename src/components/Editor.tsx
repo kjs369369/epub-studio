@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Block, BookModel, Chapter } from "@/core/model/types";
 import { newChapter } from "@/core/model/factory";
+import PreviewPanel from "@/components/PreviewPanel";
 
 interface Props {
   book: BookModel;
@@ -10,6 +11,7 @@ interface Props {
   onBack: () => void;
   onExport: () => void;
   exporting: boolean;
+  savedAt: number | null;
 }
 
 // 텍스트 편집 편의를 위해 html에서 태그를 제거한 평문을 추출
@@ -17,8 +19,9 @@ const toText = (html: string) => html.replace(/<[^>]+>/g, "").trim();
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export default function Editor({ book, onChange, onBack, onExport, exporting }: Props) {
+export default function Editor({ book, onChange, onBack, onExport, exporting, savedAt }: Props) {
   const [selectedId, setSelectedId] = useState(book.chapters[0]?.id ?? "");
+  const [showPreview, setShowPreview] = useState(false);
   const selected = book.chapters.find((c) => c.id === selectedId) ?? book.chapters[0];
 
   // 불변 업데이트 헬퍼
@@ -111,15 +114,21 @@ export default function Editor({ book, onChange, onBack, onExport, exporting }: 
             />
           </Field>
         </div>
-        <div className="flex shrink-0 gap-3">
+        <div className="flex shrink-0 items-center gap-3">
+          {savedAt && <span className="text-[12px] text-muted">자동 저장됨</span>}
           <button onClick={onBack} className="btn-secondary">
             다른 파일
+          </button>
+          <button onClick={() => setShowPreview(true)} className="btn-secondary">
+            미리보기
           </button>
           <button onClick={onExport} disabled={exporting} className="btn-primary">
             {exporting ? "만드는 중…" : "EPUB으로 내보내기"}
           </button>
         </div>
       </div>
+
+      <PreviewPanel book={book} open={showPreview} onClose={() => setShowPreview(false)} />
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[280px_1fr]">
         {/* 챕터 목록 */}
